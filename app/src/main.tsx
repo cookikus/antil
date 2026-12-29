@@ -4,7 +4,7 @@ import {Home,Compass,Library,Layers3,UserRound,Settings,Search,Bell,ChevronRight
 import {catalog as demoCatalog,art as demoArt,initialState,verdict,type Lang,type Title,type Status,type Person,type DemoState,type TierList,type Kind} from './data'
 import './style.css'
 import {AuthGate,type ClubSession} from './auth'
-import {cloud,snapshot,findTitles,getTitle,patchEntry,setShared,sendRec,saveTier,saveCollection,savePreferences,type Activity} from './cloud'
+import {cloud,snapshot,findTitles,getTitle,patchEntry,setShared,sendRec,saveTier,saveCollection,savePreferences,type Activity,type CatalogCursor,type CatalogOptions} from './cloud'
 type Page='home'|'explore'|'library'|'tiers'|'profile'|'settings'
 type Prefs={lang:Lang;accent:string;scale:number;person:Person;animation:boolean;sectionScale?:Partial<Record<Page,number>>}
 const defaultPrefs:Prefs={lang:'ru',accent:'#D2AE80',scale:3,person:'a',animation:true}
@@ -26,6 +26,16 @@ function App({club}:{club?:ClubSession}){
  const [memberNames,setMemberNames]=useState(club?.initial.members??{})
  const [remoteError,setRemoteError]=useState('')
  const [remoteLoading,setRemoteLoading]=useState(false)
+ const [remoteCursor,setRemoteCursor]=useState<CatalogCursor|null>(null)
+ const [remoteEmptyPages,setRemoteEmptyPages]=useState(0)
+ const [catalogKind,setCatalogKind]=useState<'all'|Kind>('all')
+ const [catalogSort,setCatalogSort]=useState<CatalogOptions['sort']>('default')
+ const [catalogGenre,setCatalogGenre]=useState('')
+ const [catalogYear,setCatalogYear]=useState('')
+ const [catalogReload,setCatalogReload]=useState(0)
+ const catalogRequest=useRef(0)
+ const catalogBusy=useRef(false)
+ const catalogSentinel=useRef<HTMLDivElement>(null)
  const [syncStatus,setSyncStatus]=useState<'ok'|'saving'|'error'>('ok')
  const [playTrailer,setPlayTrailer]=useState(false)
  const [season,setSeason]=useState(1)
@@ -93,7 +103,32 @@ function App({club}:{club?:ClubSession}){
  useEffect(()=>{if(!live){write('antil.prefs.'+prefs.person,prefs);write('antil.active.v1',prefs.person);return}const id=window.setTimeout(()=>{savePreferences(me,prefs).catch(()=>setSyncStatus('error'))},700);return()=>window.clearTimeout(id)},[prefs])
  useEffect(()=>{if(!live)write('antil.demo.v1',state)},[state])
  useEffect(()=>{if(!club)return;const tick=()=>{if(!writing.current)refresh().catch(()=>setSyncStatus('error'))};const id=window.setInterval(tick,12000);window.addEventListener('focus',tick);return()=>{window.clearInterval(id);window.removeEventListener('focus',tick)}},[club])
- useEffect(()=>{if(!live||page!=='explore')return;let active=true;setRemoteLoading(true);setRemoteError('');const timer=window.setTimeout(()=>{findTitles(search,lang).then(items=>{if(active){setRemoteResults(items);setRemoteError('')}}).catch(()=>{if(active){setRemoteResults([]);setRemoteError(t('Каталог временно недоступен','Каталог тимчасово недоступний','Catalog temporarily unavailable'))}}).finally(()=>{if(active)setRemoteLoading(false)})},search?350:0);return()=>{active=false;window.clearTimeout(timer)}},[live,page,search,lang])
+ const catalogOpts:CatalogOptions={kind:catalogKind,sort:catalogSort,genre:catalogGenre,year:catalogYear}
+ const catalogErrorText=t('Каталог временно недоступен. Попробуй ещё раз.','Каталог тимчасово недоступний. Спробуй ще раз.','Catalog temporarily unavailable. Try again.')
+ useEffect(()=>{
+  if(!live||page!=='explore')return
+  const request=++catalogRequest.current;catalogBusy.current=true
+  setRemoteResults([]);setRemoteCursor(null);setRemoteError('');setRemoteEmptyPages(0);setRemoteLoading(true)
+  const timer=window.setTimeout(()=>{findTitles(search,lang,catalogOpts).then(data=>{
+   if(request===catalogRequest.current){setRemoteResults(data.items);setRemoteCursor(data.next??null);setRemoteEmptyPages(data.items.length?0:1)}
+  }).catch(()=>{if(request===catalogRequest.current)setRemoteError(catalogErrorText)}).finally(()=>{if(request===catalogRequest.current){catalogBusy.current=false;setRemoteLoading(false)}})},search.trim()?350:0)
+  return()=>{window.clearTimeout(timer);catalogRequest.current++;catalogBusy.current=false}
+ },[live,page,search,lang,catalogKind,catalogSort,catalogGenre,catalogYear,catalogReload])
+ const loadMoreCatalog=async()=>{
+  if(!remoteCursor||catalogBusy.current||!live||page!=='explore'||title)return
+  const request=catalogRequest.current;catalogBusy.current=true;setRemoteLoading(true);setRemoteError('')
+  try{const data=await findTitles(search,lang,{...catalogOpts,cursor:remoteCursor})
+   if(request!==catalogRequest.current)return
+   setRemoteResults(items=>Array.from(new Map([...items,...data.items].map(m=>[m.id,m])).values()))
+   setRemoteCursor(data.next??null);setRemoteEmptyPages(p=>data.items.length?0:p+1)
+  }catch{if(request===catalogRequest.current)setRemoteError(catalogErrorText)}
+  finally{if(request===catalogRequest.current){catalogBusy.current=false;setRemoteLoading(false)}}
+ }
+ useEffect(()=>{
+  if(!live||page!=='explore'||title||remoteLoading||remoteError||!remoteCursor||remoteEmptyPages>=2||!catalogSentinel.current||typeof IntersectionObserver==='undefined')return
+  const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))void loadMoreCatalog()},{rootMargin:'350px 0px'})
+  observer.observe(catalogSentinel.current);return()=>observer.disconnect()
+ },[live,page,title,remoteLoading,remoteError,remoteCursor,remoteEmptyPages,search,lang,catalogKind,catalogSort,catalogGenre,catalogYear])
  useEffect(()=>{document.documentElement.lang=lang;document.documentElement.style.setProperty('--accent',prefs.accent);document.documentElement.dataset.animate=prefs.animation?'yes':'no'},[prefs,lang])
  useEffect(()=>{if(page==='explore'&&searchFocus){searchRef.current?.focus();setSearchFocus(false)}},[page,searchFocus])
  const find=(m:Title)=>Object.values(m.title).some(x=>x.toLocaleLowerCase().includes(search.toLocaleLowerCase().trim()))
@@ -124,6 +159,29 @@ function App({club}:{club?:ClubSession}){
 
  const Scale=()=> <div className="scale-control" title={t('Размер постеров','Розмір постерів','Poster size')}><Minus size={16}/><input type="range" min="1" max="4" step="1" aria-label={t('Размер постеров','Розмір постерів','Poster size')} value={gridScale} onChange={e=>{const v=Number(e.target.value);setPrefs(p=>page==='settings'?{...p,scale:v}:{...p,sectionScale:{...p.sectionScale,[page]:v}})}}/><Plus size={16}/></div>
  const Filters=({includeStatus=false}:{includeStatus?:boolean})=><><div className="filters">{(Object.keys(kinds) as ('all'|Kind)[]).map(k=><button key={k} className={'chip '+(kind===k?'selected':'')} onClick={()=>setKind(k)}>{kinds[k]}</button>)}</div>{includeStatus&&<div className="filters">{(['all',...Object.keys(statuses)] as ('all'|Status)[]).map(k=><button key={k} className={'chip '+(filter===k?'selected':'')} onClick={()=>setFilter(k)}>{k==='all'?kinds.all:statuses[k]}</button>)}</div>}<div className="toolbar"><div className="select-wrap"><SlidersHorizontal size={16}/><select aria-label={t('Сортировка','Сортування','Sort')} value={sort} onChange={e=>setSort(e.target.value)}><option value="default">{t('По умолчанию','За замовчуванням','Default')}</option><option value="year">{t('Год выхода','Рік виходу','Release year')}</option><option value="name">{t('Название','Назва','Title')}</option><option value="rating">{t('Моя оценка','Моя оцінка','My rating')}</option></select></div><div className="toolbar-end">{Scale()}<IconButton icon={Grid2X2} label={t('Сетка','Сітка','Grid')} onClick={()=>setLayout('grid')} active={layout==='grid'}/><IconButton icon={List} label={t('Список','Список','List')} onClick={()=>setLayout('list')} active={layout==='list'}/></div></div></>
+ const catalogGenres=[
+  {key:'action',title:t('Боевики и приключения','Бойовики та пригоди','Action & adventure'),media:'both'},
+  {key:'comedy',title:t('Комедия','Комедія','Comedy'),media:'both'},
+  {key:'drama',title:t('Драма','Драма','Drama'),media:'both'},
+  {key:'crime',title:t('Криминал','Кримінал','Crime'),media:'both'},
+  {key:'documentary',title:t('Документальное','Документальне','Documentary'),media:'both'},
+  {key:'family',title:t('Семейное','Сімейне','Family'),media:'both'},
+  {key:'fantasy',title:t('Фантастика и фэнтези','Фантастика та фентезі','Sci-fi & fantasy'),media:'both'},
+  {key:'mystery',title:t('Детектив','Детектив','Mystery'),media:'both'},
+  {key:'war',title:t('Военное','Воєнне','War'),media:'both'},
+  {key:'western',title:t('Вестерн','Вестерн','Western'),media:'both'},
+  {key:'horror',title:t('Ужасы','Жахи','Horror'),media:'movie'},
+  {key:'romance',title:t('Мелодрама','Мелодрама','Romance'),media:'movie'},
+  {key:'thriller',title:t('Триллер','Трилер','Thriller'),media:'movie'},
+  {key:'history',title:t('Историческое','Історичне','History'),media:'movie'},
+  {key:'music',title:t('Музыка','Музика','Music'),media:'movie'},
+  {key:'animation',title:t('Анимация','Анімація','Animation'),media:'both'},
+  {key:'kids',title:t('Детское','Дитяче','Kids'),media:'tv'}
+ ]
+ const availableGenres=(k:'all'|Kind)=>catalogGenres.filter(g=>((k!=='movie'&&k!=='series')||g.media==='both'||(k==='movie'?g.media==='movie':g.media==='tv'))&&(!(k==='movie'||k==='series'||k==='anime'||k==='animation')||g.key!=='animation'))
+ const chooseCatalogKind=(k:'all'|Kind)=>{setCatalogKind(k);if(catalogGenre&&!availableGenres(k).some(g=>g.key===catalogGenre))setCatalogGenre('')}
+ const visibleRemoteResults=useMemo(()=>[...remoteResults].sort((a,b)=>catalogSort==='top'?(b.tmdbRating??-1)-(a.tmdbRating??-1):catalogSort==='year'?(b.releaseDate??String(b.year)).localeCompare(a.releaseDate??String(a.year)):catalogSort==='name'?a.title[lang].localeCompare(b.title[lang],lang):search.trim()?0:(b.popularity??0)-(a.popularity??0)),[remoteResults,catalogSort,lang,search])
+ const CatalogFilters=()=> <><div className="filters">{(Object.keys(kinds) as ('all'|Kind)[]).map(k=><button key={k} className={'chip '+(catalogKind===k?'selected':'')} onClick={()=>chooseCatalogKind(k)}>{kinds[k]}</button>)}</div><div className="catalog-tools"><div className="catalog-fields"><div className="select-wrap"><SlidersHorizontal size={16}/><select aria-label={t('Сортировка','Сортування','Sort')} value={catalogSort} onChange={e=>setCatalogSort(e.target.value as CatalogOptions['sort'])}><option value="default">{search.trim()?t('По совпадению','За збігом','Relevance'):t('По популярности','За популярністю','Popularity')}</option><option value="top">{t('Рейтинг TMDB','Рейтинг TMDB','TMDB rating')}</option><option value="year">{t('Сначала новые','Спочатку нові','Newest')}</option><option value="name">{t('По названию','За назвою','Title A–Z')}</option></select></div><select aria-label={t('Жанр','Жанр','Genre')} value={catalogGenre} onChange={e=>setCatalogGenre(e.target.value)}><option value="">{t('Все жанры','Усі жанри','All genres')}</option>{availableGenres(catalogKind).map(g=><option key={g.key} value={g.key}>{g.title}</option>)}</select><select aria-label={t('Год выпуска','Рік випуску','Release year')} value={catalogYear} onChange={e=>setCatalogYear(e.target.value)}><option value="">{t('Все годы','Усі роки','All years')}</option>{Array.from({length:new Date().getFullYear()+2-1870+1},(_,i)=>new Date().getFullYear()+2-i).map(y=><option key={y} value={String(y)}>{y}</option>)}</select>{(catalogKind!=='all'||catalogSort!=='default'||catalogGenre||catalogYear)&&<button className="catalog-reset" onClick={()=>{setCatalogKind('all');setCatalogSort('default');setCatalogGenre('');setCatalogYear('')}}>{t('Сбросить','Скинути','Reset')}</button>}</div><div className="toolbar-end">{Scale()}<IconButton icon={Grid2X2} label={t('Сетка','Сітка','Grid')} onClick={()=>setLayout('grid')} active={layout==='grid'}/><IconButton icon={List} label={t('Список','Список','List')} onClick={()=>setLayout('list')} active={layout==='list'}/></div></div></>
  const sortItems=(items:Title[])=>[...items].sort((a,b)=>sort==='year'?b.year-a.year:sort==='name'?titleText(a).localeCompare(titleText(b),lang):sort==='rating'?(entry(b.id)?.rating??0)-(entry(a.id)?.rating??0):0)
  const Empty=({label}:{label:string})=><div className="empty"><Film size={30} strokeWidth={1.4}/><p>{label}</p></div>
  const Results=({items,scope=me}:{items:Title[],scope?:Person})=>items.length?layout==='grid'?<PosterGrid items={items} scope={scope}/>:<div className="result-list">{items.map(m=><button className="result-row" key={m.id} onClick={()=>open(m)}><img src={art(m.id)} alt=""/><div><b>{titleText(m)}</b><small>{m.year} · {kinds[m.kind]}</small></div><span>{entry(m.id,scope)?.status?statuses[entry(m.id,scope).status]:''}</span><strong>{entry(m.id,scope)?.rating?.toFixed(1)??'—'}</strong><ChevronRight size={17}/></button>)}</div>:<Empty label={t('Ничего не найдено','Нічого не знайдено','Nothing found')}/>
@@ -144,7 +202,7 @@ function App({club}:{club?:ClubSession}){
   <Section heading={t('Активность друга','Активність друга','Friend activity')}><div className="activity-list">{(live?activity.filter(a=>a.owner===friend).map(a=>({id:a.title_id,txt:a.kind==='rating'?t('оценил','оцінив','rated'):a.kind==='rewatch'?t('пересмотрел','переглянув знову','rewatched'):statuses[a.kind as Status]??a.kind,when:new Date(a.created_at).toLocaleDateString(lang==='uk'?'uk-UA':lang),score:a.score})):[{id:'prestige',txt:t('оценил фильм','оцінив фільм','rated'),when:t('2 часа назад','2 години тому','2 hours ago'),score:9.2},{id:'matrix',txt:t('отметил просмотренным','позначив переглянутим','marked as watched'),when:t('Вчера','Учора','Yesterday')},{id:'arrival',txt:t('добавил в планы','додав у плани','added to watchlist'),when:t('Вчера','Учора','Yesterday'),score:undefined}]).filter(a=>byId(a.id)).map((a,i)=><button className="activity-row" key={a.id+i} onClick={()=>open(byId(a.id)!)}><img src={art(a.id)} alt=""/><div><b>{n(friend)}</b> <span>{a.txt}</span><div className="activity-film">{titleText(byId(a.id)!)}</div></div><span className="activity-time">{a.when}</span>{a.score!=null&&<strong className="score-inline">★ {Number(a.score).toFixed(1)}</strong>}<ChevronRight size={15}/></button>)}{live&&!activity.some(a=>a.owner===friend)&&<Empty label={t('Пока нет активности','Поки немає активності','No activity yet')}/>}</div></Section>
 
  </>
- const ExplorePage=()=> <><div className="page-heading"><h1>{labels.explore}</h1></div><div className="searchbar"><Search size={22}/><input ref={searchRef} placeholder={t('Найти фильм, сериал, аниме…','Знайти фільм, серіал, аніме…','Search movies, series, anime…')} value={search} onChange={e=>setSearch(e.target.value)}/>{search&&<IconButton icon={X} label={t('Очистить','Очистити','Clear')} onClick={()=>setSearch('')}/>}</div>{Filters({})}{live?<>{remoteLoading?<p className="cloud-message">{t('Загрузка каталога…','Завантаження каталогу…','Loading catalog…')}</p>:remoteError?<p role="alert" className="cloud-message">{remoteError}</p>:<Results items={sortItems(remoteResults.filter(isKind))}/>}<TMDBNotice/></>:search||kind!=='all'||sort!=='default'?<Results items={sortItems(catalog.filter(m=>find(m)&&isKind(m)))}/>:<><Section heading={t('Популярное','Популярне','Popular')}><Results items={catalog.filter(m=>['dune','interstellar','severance','blade','vinland','matrix'].includes(m.id))}/></Section><Section heading={t('Все произведения','Усі твори','All titles')}><Results items={catalog}/></Section></>}</>
+ const ExplorePage=()=> <><div className="page-heading"><h1>{labels.explore}</h1></div><div className="searchbar"><Search size={22}/><input ref={searchRef} placeholder={t('Найти фильм, сериал, аниме…','Знайти фільм, серіал, аніме…','Search movies, series, anime…')} value={search} onChange={e=>setSearch(e.target.value)}/>{search&&<IconButton icon={X} label={t('Очистить','Очистити','Clear')} onClick={()=>setSearch('')}/>}</div>{live?<>{CatalogFilters()}{remoteResults.length>0?<Results items={visibleRemoteResults}/>:!remoteLoading&&!remoteCursor&&!remoteError?<Empty label={t('Ничего не найдено','Нічого не знайдено','Nothing found')}/>:null}<div className="catalog-more" ref={catalogSentinel}>{remoteLoading?<div className="catalog-loading" role="status"><span className="catalog-spinner"/>{t('Загрузка каталога…','Завантаження каталогу…','Loading catalog…')}</div>:remoteError?<><p role="alert" className="cloud-message">{remoteError}</p><button className="outline" onClick={()=>remoteCursor?void loadMoreCatalog():setCatalogReload(n=>n+1)}>{t('Попробовать снова','Спробувати знову','Try again')}</button></>:remoteCursor?<button className="outline" onClick={()=>void loadMoreCatalog()}>{t('Показать ещё','Показати ще','Load more')}<ChevronDown size={17}/></button>:remoteResults.length>0?<p className="muted">{t('Все доступные результаты загружены','Усі доступні результати завантажено','All available results loaded')}</p>:null}{remoteResults.length>0&&<span className="catalog-count">{t('Загружено','Завантажено','Loaded')}: {remoteResults.length}</span>}</div><TMDBNotice/></>:<>{Filters({})}{search||kind!=='all'||sort!=='default'?<Results items={sortItems(catalog.filter(m=>find(m)&&isKind(m)))}/>:<><Section heading={t('Популярное','Популярне','Popular')}><Results items={catalog.filter(m=>['dune','interstellar','severance','blade','vinland','matrix'].includes(m.id))}/></Section><Section heading={t('Все произведения','Усі твори','All titles')}><Results items={catalog}/></Section></>}</>}</>
  const libraryPerson:Person=libraryScope==='friend'?friend:me
  const libItems=useMemo(()=>catalog.filter(m=>{
    if(collection){return state.collections.find(c=>c.id===collection)?.ids.includes(m.id)}

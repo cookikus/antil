@@ -1,5 +1,5 @@
 import {createClient,type Session} from '@supabase/supabase-js'
-import type {DemoState,Entry,Lang,Person,Title,TierList,Collection} from './data'
+import type {DemoState,Entry,Lang,Person,Title,TierList,Collection,Kind} from './data'
 const url=import.meta.env.VITE_SUPABASE_URL?.trim(),key=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
 export const production=true
 export const cloud=url&&key?createClient(url,key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}):null
@@ -32,7 +32,10 @@ async function invoke<T>(body:unknown):Promise<T>{
  if(r.data?.error)throw Error(r.data.error)
  return r.data as T
 }
-export const findTitles=async(query:string,lang:Lang)=> (await invoke<{items:Title[]}>({action:query.trim()?'search':'popular',query,lang})).items
+export type CatalogCursor={movie:number|null;tv:number|null}
+export type CatalogOptions={kind:'all'|Kind;sort:'default'|'top'|'year'|'name';genre:string;year:string;cursor?:CatalogCursor}
+export type CatalogResult={items:Title[];next:CatalogCursor|null}
+export const findTitles=async(query:string,lang:Lang,options:CatalogOptions):Promise<CatalogResult>=>invoke<CatalogResult>({action:'browse',query,lang,...options})
 export const getTitle=async(id:string,lang:Lang)=>(await invoke<{item:Title}>({action:'detail',id,lang})).item
 export const patchEntry=async(id:string,patch:Partial<Entry>)=>{result(await db().rpc('patch_entry',{p_title_id:id,p_patch:patch}))}
 export const setShared=async(id:string,active:boolean)=>{if(active)result(await db().from('shared_items').upsert({title_id:id},{onConflict:'title_id',ignoreDuplicates:true}));else result(await db().from('shared_items').delete().eq('title_id',id))}
