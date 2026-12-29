@@ -15,9 +15,11 @@ Deno.serve(async req=>{
   const c=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}})
   const {data,error}=await c.from('club_invites').select('expires_at,consumed_at').eq('token_hash',hash).maybeSingle()
   if(error||!data||data.consumed_at||new Date(data.expires_at).getTime()<=Date.now())return json({error:'Invitation invalid or expired'},403)
-  // Database trigger atomically consumes the invitation and enrolls the member on Auth insertion.
-  const {error:createError}=await c.auth.admin.createUser({email,password,email_confirm:true,app_metadata:{antil_invite_hash:hash}})
-  if(createError)return json({error:'Activation failed. Invitation may be used or email unavailable.'},409)
+  // The trigger normally enrolls the member. Explicit completion also covers Auth deployments that skip triggers.
+  const {data:created,error:createError}=await c.auth.admin.createUser({email,password,email_confirm:true,app_metadata:{antil_invite_hash:hash}})
+  if(createError||!created.user?.id)return json({error:'Activation failed. Invitation may be used or email unavailable.'},409)
+  const {data:enrolled,error:enrollError}=await c.rpc('complete_antil_enrollment',{p_user_id:created.user.id})
+  if(enrollError||enrolled!==true)return json({error:'Account created but enrollment could not be verified. Contact the club administrator.'},503)
   return json({ok:true})
  }catch{return json({error:'Activation failed'},400)}
 })
