@@ -27,7 +27,6 @@ function App({club}:{club?:ClubSession}){
  const [remoteError,setRemoteError]=useState('')
  const [remoteLoading,setRemoteLoading]=useState(false)
  const [remoteCursor,setRemoteCursor]=useState<CatalogCursor|null>(null)
- const [remoteEmptyPages,setRemoteEmptyPages]=useState(0)
  const [catalogKind,setCatalogKind]=useState<'all'|Kind>('all')
  const [catalogSort,setCatalogSort]=useState<CatalogOptions['sort']>('default')
  const [catalogGenre,setCatalogGenre]=useState('')
@@ -35,7 +34,6 @@ function App({club}:{club?:ClubSession}){
  const [catalogReload,setCatalogReload]=useState(0)
  const catalogRequest=useRef(0)
  const catalogBusy=useRef(false)
- const catalogSentinel=useRef<HTMLDivElement>(null)
  const [syncStatus,setSyncStatus]=useState<'ok'|'saving'|'error'>('ok')
  const [playTrailer,setPlayTrailer]=useState(false)
  const [season,setSeason]=useState(1)
@@ -108,9 +106,9 @@ function App({club}:{club?:ClubSession}){
  useEffect(()=>{
   if(!live||page!=='explore')return
   const request=++catalogRequest.current;catalogBusy.current=true
-  setRemoteResults([]);setRemoteCursor(null);setRemoteError('');setRemoteEmptyPages(0);setRemoteLoading(true)
+  setRemoteResults([]);setRemoteCursor(null);setRemoteError('');setRemoteLoading(true)
   const timer=window.setTimeout(()=>{findTitles(search,lang,catalogOpts).then(data=>{
-   if(request===catalogRequest.current){setRemoteResults(data.items);setRemoteCursor(data.next??null);setRemoteEmptyPages(data.items.length?0:1)}
+   if(request===catalogRequest.current){setRemoteResults(data.items);setRemoteCursor(data.next??null)}
   }).catch(()=>{if(request===catalogRequest.current)setRemoteError(catalogErrorText)}).finally(()=>{if(request===catalogRequest.current){catalogBusy.current=false;setRemoteLoading(false)}})},search.trim()?350:0)
   return()=>{window.clearTimeout(timer);catalogRequest.current++;catalogBusy.current=false}
  },[live,page,search,lang,catalogKind,catalogSort,catalogGenre,catalogYear,catalogReload])
@@ -120,15 +118,11 @@ function App({club}:{club?:ClubSession}){
   try{const data=await findTitles(search,lang,{...catalogOpts,cursor:remoteCursor})
    if(request!==catalogRequest.current)return
    setRemoteResults(items=>Array.from(new Map([...items,...data.items].map(m=>[m.id,m])).values()))
-   setRemoteCursor(data.next??null);setRemoteEmptyPages(p=>data.items.length?0:p+1)
+   setRemoteCursor(data.next??null)
   }catch{if(request===catalogRequest.current)setRemoteError(catalogErrorText)}
   finally{if(request===catalogRequest.current){catalogBusy.current=false;setRemoteLoading(false)}}
  }
- useEffect(()=>{
-  if(!live||page!=='explore'||title||remoteLoading||remoteError||!remoteCursor||remoteEmptyPages>=2||!catalogSentinel.current||typeof IntersectionObserver==='undefined')return
-  const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))void loadMoreCatalog()},{rootMargin:'350px 0px'})
-  observer.observe(catalogSentinel.current);return()=>observer.disconnect()
- },[live,page,title,remoteLoading,remoteError,remoteCursor,remoteEmptyPages,search,lang,catalogKind,catalogSort,catalogGenre,catalogYear])
+
  useEffect(()=>{document.documentElement.lang=lang;document.documentElement.style.setProperty('--accent',prefs.accent);document.documentElement.dataset.animate=prefs.animation?'yes':'no'},[prefs,lang])
  useEffect(()=>{if(page==='explore'&&searchFocus){searchRef.current?.focus();setSearchFocus(false)}},[page,searchFocus])
  const find=(m:Title)=>Object.values(m.title).some(x=>x.toLocaleLowerCase().includes(search.toLocaleLowerCase().trim()))
@@ -202,7 +196,7 @@ function App({club}:{club?:ClubSession}){
   <Section heading={t('Активность друга','Активність друга','Friend activity')}><div className="activity-list">{(live?activity.filter(a=>a.owner===friend).map(a=>({id:a.title_id,txt:a.kind==='rating'?t('оценил','оцінив','rated'):a.kind==='rewatch'?t('пересмотрел','переглянув знову','rewatched'):statuses[a.kind as Status]??a.kind,when:new Date(a.created_at).toLocaleDateString(lang==='uk'?'uk-UA':lang),score:a.score})):[{id:'prestige',txt:t('оценил фильм','оцінив фільм','rated'),when:t('2 часа назад','2 години тому','2 hours ago'),score:9.2},{id:'matrix',txt:t('отметил просмотренным','позначив переглянутим','marked as watched'),when:t('Вчера','Учора','Yesterday')},{id:'arrival',txt:t('добавил в планы','додав у плани','added to watchlist'),when:t('Вчера','Учора','Yesterday'),score:undefined}]).filter(a=>byId(a.id)).map((a,i)=><button className="activity-row" key={a.id+i} onClick={()=>open(byId(a.id)!)}><img src={art(a.id)} alt=""/><div><b>{n(friend)}</b> <span>{a.txt}</span><div className="activity-film">{titleText(byId(a.id)!)}</div></div><span className="activity-time">{a.when}</span>{a.score!=null&&<strong className="score-inline">★ {Number(a.score).toFixed(1)}</strong>}<ChevronRight size={15}/></button>)}{live&&!activity.some(a=>a.owner===friend)&&<Empty label={t('Пока нет активности','Поки немає активності','No activity yet')}/>}</div></Section>
 
  </>
- const ExplorePage=()=> <><div className="page-heading"><h1>{labels.explore}</h1></div><div className="searchbar"><Search size={22}/><input ref={searchRef} placeholder={t('Найти фильм, сериал, аниме…','Знайти фільм, серіал, аніме…','Search movies, series, anime…')} value={search} onChange={e=>setSearch(e.target.value)}/>{search&&<IconButton icon={X} label={t('Очистить','Очистити','Clear')} onClick={()=>setSearch('')}/>}</div>{live?<>{CatalogFilters()}{remoteResults.length>0?<Results items={visibleRemoteResults}/>:!remoteLoading&&!remoteCursor&&!remoteError?<Empty label={t('Ничего не найдено','Нічого не знайдено','Nothing found')}/>:null}<div className="catalog-more" ref={catalogSentinel}>{remoteLoading?<div className="catalog-loading" role="status"><span className="catalog-spinner"/>{t('Загрузка каталога…','Завантаження каталогу…','Loading catalog…')}</div>:remoteError?<><p role="alert" className="cloud-message">{remoteError}</p><button className="outline" onClick={()=>remoteCursor?void loadMoreCatalog():setCatalogReload(n=>n+1)}>{t('Попробовать снова','Спробувати знову','Try again')}</button></>:remoteCursor?<button className="outline" onClick={()=>void loadMoreCatalog()}>{t('Показать ещё','Показати ще','Load more')}<ChevronDown size={17}/></button>:remoteResults.length>0?<p className="muted">{t('Все доступные результаты загружены','Усі доступні результати завантажено','All available results loaded')}</p>:null}{remoteResults.length>0&&<span className="catalog-count">{t('Загружено','Завантажено','Loaded')}: {remoteResults.length}</span>}</div><TMDBNotice/></>:<>{Filters({})}{search||kind!=='all'||sort!=='default'?<Results items={sortItems(catalog.filter(m=>find(m)&&isKind(m)))}/>:<><Section heading={t('Популярное','Популярне','Popular')}><Results items={catalog.filter(m=>['dune','interstellar','severance','blade','vinland','matrix'].includes(m.id))}/></Section><Section heading={t('Все произведения','Усі твори','All titles')}><Results items={catalog}/></Section></>}</>}</>
+ const ExplorePage=()=> <><div className="page-heading"><h1>{labels.explore}</h1></div><div className="searchbar"><Search size={22}/><input ref={searchRef} placeholder={t('Найти фильм, сериал, аниме…','Знайти фільм, серіал, аніме…','Search movies, series, anime…')} value={search} onChange={e=>setSearch(e.target.value)}/>{search&&<IconButton icon={X} label={t('Очистить','Очистити','Clear')} onClick={()=>setSearch('')}/>}</div>{live?<>{CatalogFilters()}{remoteResults.length>0?<Results items={visibleRemoteResults}/>:!remoteLoading&&!remoteCursor&&!remoteError?<Empty label={t('Ничего не найдено','Нічого не знайдено','Nothing found')}/>:null}<div className="catalog-more">{remoteLoading?<div className="catalog-loading" role="status"><span className="catalog-spinner"/>{t('Загрузка каталога…','Завантаження каталогу…','Loading catalog…')}</div>:remoteError?<><p role="alert" className="cloud-message">{remoteError}</p><button className="outline" onClick={()=>remoteCursor?void loadMoreCatalog():setCatalogReload(n=>n+1)}>{t('Попробовать снова','Спробувати знову','Try again')}</button></>:remoteCursor?<button className="outline" onClick={()=>void loadMoreCatalog()}>{t('Показать ещё','Показати ще','Load more')}<ChevronDown size={17}/></button>:remoteResults.length>0?<p className="muted">{t('Все доступные результаты загружены','Усі доступні результати завантажено','All available results loaded')}</p>:null}{remoteResults.length>0&&<span className="catalog-count">{t('Загружено','Завантажено','Loaded')}: {remoteResults.length}</span>}</div><TMDBNotice/></>:<>{Filters({})}{search||kind!=='all'||sort!=='default'?<Results items={sortItems(catalog.filter(m=>find(m)&&isKind(m)))}/>:<><Section heading={t('Популярное','Популярне','Popular')}><Results items={catalog.filter(m=>['dune','interstellar','severance','blade','vinland','matrix'].includes(m.id))}/></Section><Section heading={t('Все произведения','Усі твори','All titles')}><Results items={catalog}/></Section></>}</>}</>
  const libraryPerson:Person=libraryScope==='friend'?friend:me
  const libItems=useMemo(()=>catalog.filter(m=>{
    if(collection){return state.collections.find(c=>c.id===collection)?.ids.includes(m.id)}
