@@ -1,7 +1,7 @@
 // TMDB read access token stored ONLY as a Supabase Edge Function secret named TMDB_READ_TOKEN.
 // No arbitrary URLs or endpoints can be proxied. The caller must be an authenticated club member.
 import {createClient} from 'npm:@supabase/supabase-js@2'
-const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type','Access-Control-Allow-Methods':'POST, OPTIONS'}
+const cors={'Access-Control-Allow-Origin':'https://cookikus.github.io','Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type, x-region, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version','Access-Control-Allow-Methods':'POST, OPTIONS'}
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{...cors,'Content-Type':'application/json','Cache-Control':'no-store'}})
 const base='https://api.themoviedb.org/3'
 const languages={ru:'ru-RU',uk:'uk-UA',en:'en-US'} as const

@@ -22,6 +22,7 @@ function App({club}:{club?:ClubSession}){
  const [savedTitles,setSavedTitles]=useState<Title[]>(club?.initial.titles??[])
  const [remoteResults,setRemoteResults]=useState<Title[]>([])
  const [activity,setActivity]=useState<Activity[]>(club?.initial.activity??[])
+ const [memberNames,setMemberNames]=useState(club?.initial.members??{})
  const [remoteError,setRemoteError]=useState('')
  const [remoteLoading,setRemoteLoading]=useState(false)
  const [syncStatus,setSyncStatus]=useState<'ok'|'saving'|'error'>('ok')
@@ -65,7 +66,7 @@ function App({club}:{club?:ClubSession}){
  const gridScale=page==='settings'?prefs.scale:prefs.sectionScale?.[page]??prefs.scale
  const lang=prefs.lang, me=prefs.person, friend:Person=me==='a'?'b':'a'
  const t=(ru:string,uk:string,en:string)=>({ru,uk,en})[lang]
- const n=(p:Person)=>club?.initial.members?.[p]?.[lang] || names[p][lang]
+ const n=(p:Person)=>memberNames?.[p]?.[lang] || names[p][lang]
  const labels:Record<Page,string>={home:t('Главная','Головна','Home'),explore:t('Каталог','Каталог','Explore'),library:t('Библиотека','Бібліотека','Library'),tiers:t('Тир-листы','Тір-листи','Tier Lists'),profile:t('Профиль','Профіль','Profile'),settings:t('Настройки','Налаштування','Settings')}
  const kinds:Record<'all'|Kind,string>={all:t('Все','Усі','All'),movie:t('Фильмы','Фільми','Movies'),series:t('Сериалы','Серіали','Series'),anime:t('Аниме','Аніме','Anime'),animation:t('Мультфильмы','Мультфільми','Animation')}
  const statuses:Record<Status,string>={planned:t('В планах','У планах','Watchlist'),watching:t('Смотрю','Дивлюся','Watching'),watched:t('Просмотрено','Переглянуто','Watched'),paused:t('Отложено','Відкладено','Paused'),dropped:t('Заброшено','Закинуто','Dropped')}
@@ -73,7 +74,7 @@ function App({club}:{club?:ClubSession}){
  const notify=(msg:string)=>{setToast(msg);window.clearTimeout(toastRef.current);toastRef.current=window.setTimeout(()=>setToast(''),2600)}
  const nav=(p:Page)=>{currentSelection.current=null;setPlayTrailer(false);setPage(p);setTitle(null);setTouchMenu(null);setCollection(null);if(p!=='tiers')setTierId(null);window.scrollTo({top:0,behavior:'instant'})}
  const open=(m:Title)=>{currentSelection.current=m.id;setPlayTrailer(false);setSeason(m.season??1);setSeasonScore(entry(m.id)?.seasonRatings?.[m.season??1]??7);setTitle(m);if(live){getTitle(m.id,lang).then(full=>{setSavedTitles(ts=>[...ts.filter(x=>x.id!==full.id),full]);if(currentSelection.current===m.id){setTitle(full);setSeason(full.season??1)}}).catch(()=>notify(t('Подробности пока недоступны','Подробиці поки недоступні','Details unavailable')))};setRating(entry(m.id)?.rating??7);setReview(entry(m.id)?.review??'');setTouchMenu(null);window.scrollTo({top:0,behavior:'instant'})}
- const refresh=async()=>{if(!club)return;const seq=++refreshSeq.current;const next=await snapshot(club.person);if(seq===refreshSeq.current){setState(next.state);setSavedTitles(next.titles);setActivity(next.activity)}}
+ const refresh=async()=>{if(!club)return;const seq=++refreshSeq.current;const next=await snapshot(club.person);if(seq===refreshSeq.current){setState(next.state);setSavedTitles(next.titles);setActivity(next.activity);setMemberNames(next.members)}}
  const queue=(job:()=>Promise<unknown>,success?:string)=>{
   if(!live)return
   writing.current++;setSyncStatus('saving')

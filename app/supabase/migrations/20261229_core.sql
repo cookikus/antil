@@ -75,6 +75,7 @@ grant insert,delete on public.shared_items to authenticated;
 grant delete on public.entries,public.tier_lists,public.collections to authenticated;
 grant insert on public.activity to authenticated;
 grant usage,select on sequence public.activity_id_seq to authenticated;
+grant select,insert,update on public.catalog_titles to service_role;
 create policy "club reads catalog" on public.catalog_titles for select to authenticated using(public.is_member());
 create policy "club reads entries" on public.entries for select to authenticated using(public.is_member());
 create policy "owner inserts entry" on public.entries for insert to authenticated with check(owner=public.my_slot());

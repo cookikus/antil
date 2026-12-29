@@ -2,7 +2,7 @@
 
 A private, invite-only cinema club. The frontend is served by GitHub Pages. All private club data is stored separately behind authenticated database access.
 
-**Status:** foundation uploaded; backend provisioning pending. The site deliberately stays closed until the backend is configured. No demo assets, personal data, credentials, or database exports are committed here.
+**Status:** frontend and protected database provisioned. Private activation uses one-time invitations; public signups are disabled. Catalog function deployed; TMDB token is still required. No demo assets, personal data, secret credentials, or database exports are committed here. The publishable Supabase client key is public by design; all data access is enforced by RLS and membership.
 
 ## Structure
 - `index.html`: deployable, self-contained frontend.

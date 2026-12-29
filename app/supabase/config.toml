@@ -1,2 +1,7 @@
+# The catalog independently validates the Supabase user JWT and membership.
+# club-setup validates a high-entropy one-time invite before creating any account.
 [functions.catalog]
-verify_jwt = true
+verify_jwt = false
+
+[functions.club-setup]
+verify_jwt = false
